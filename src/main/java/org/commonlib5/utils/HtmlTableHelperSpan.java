@@ -17,18 +17,18 @@
  */
 package org.commonlib5.utils;
 
-import java.util.ArrayList;
 import java.util.Collection;
 
 /**
  * Classe di utilità per formattare dati in una tabella html.
+ * Come la classe base HtmlTableHelper ma applica automaticamente
+ * un algoritmo di rowspan sui valori per minimizzare il numero
+ * di colonne.
  *
  * @author Nicola De Nisco
  */
 public class HtmlTableHelperSpan extends HtmlTableHelper
 {
-  protected final ArrayList<Collection<? extends Object>> spanBuffer = new ArrayList<>();
-
   /**
    * Formata righe della tabella.
    * Viene formattato tutto il tag 'tbody'.
@@ -37,17 +37,52 @@ public class HtmlTableHelperSpan extends HtmlTableHelper
   @Override
   public void formatHtmlRows(StringBuilder sb)
   {
+    formatHtmlRowsSpan(sb, null);
+  }
+
+  /**
+   * Formatta contenuto della tabella.
+   * Viene formatta sia l'header che le rige.
+   * @param sb accumulatore dell'HTML
+   * @param indiceRowSpan le colonne su cui applicare l'algoritmo rowspan (vuoto = tutte)
+   */
+  public void formatHtmlContent(StringBuilder sb, int... indiceRowSpan)
+  {
+    formatHtmlHeader(sb);
+    formatHtmlRowsSpan(sb, indiceRowSpan);
+  }
+
+  /**
+   * Formattazione completa della tabella.
+   * Usa tableHeader e tableFooter per i tag 'table'.
+   * @param sb accumulatore dell'HTML
+   * @param indiceRowSpan le colonne su cui applicare l'algoritmo rowspan (vuoto = tutte)
+   */
+  public void formatHtmlTable(StringBuilder sb, int... indiceRowSpan)
+  {
+    sb.append(tableHeader).append("\n");
+    formatHtmlContent(sb, indiceRowSpan);
+    sb.append(tableFooter).append("\n");
+  }
+
+  /**
+   * Formata righe della tabella.
+   * Viene formattato tutto il tag 'tbody'.
+   * @param sb accumulatore dell'HTML
+   * @param indiceRowSpan le colonne su cui applicare l'algoritmo rowspan (vuoto = tutte)
+   */
+  public void formatHtmlRowsSpan(StringBuilder sb, int... indiceRowSpan)
+  {
     if(rows.isEmpty())
       return;
 
-    spanBuffer.clear();
-
+    // determina dimensione della matrice
     int x = 0, y = rows.size();
     for(Collection<? extends Object> c : rows)
       x = Math.max(x, c.size());
 
     // popola la matrice con tutti i valori
-    String[][] mstr = new String[x][y];
+    String[][] mstr = new String[y][x];
     int row = 0;
     for(Collection<? extends Object> valuesrow : rows)
     {
@@ -55,17 +90,33 @@ public class HtmlTableHelperSpan extends HtmlTableHelper
       for(Object val : valuesrow)
       {
         String s = formatValue(row, col, val, "&nbsp;");
-        mstr[col][row] = s;
+        mstr[row][col] = s;
         col++;
       }
       row++;
     }
 
-    int[][] rowspan = new int[x][y];
-    for(int c = 0; c < x; c++)
-      computaRowSpan(rowspan, mstr, 0, c, x, y, 0);
+    // computa la matrice di ripetizione
+    int[][] rowspan = new int[y][x];
+    if(indiceRowSpan == null || indiceRowSpan.length == 0)
+    {
+      // applica algoritmo di rowspan su tutte le colonne
+      for(int c = 0; c < x; c++)
+        computaRowSpan(rowspan, mstr, 0, c, x, y, 1);
+    }
+    else
+    {
+      // applica algoritmo di rowspan solo sulle colonne richieste
+      for(int c = 0; c < indiceRowSpan.length; c++)
+      {
+        int col = indiceRowSpan[c];
+        if(col >= x)
+          throw new IllegalArgumentException("Valore di colonna rowspan eccede la dimensione");
+        computaRowSpan(rowspan, mstr, 0, col, x, y, 1);
+      }
+    }
 
-    super.formatHtmlRows(sb);
+    formatHtmlRows(sb, mstr, rowspan, x, y);
   }
 
   protected void computaRowSpan(int[][] rowspan, String[][] mstr, int row, int col, int sx, int sy, int prev)
@@ -88,5 +139,41 @@ public class HtmlTableHelperSpan extends HtmlTableHelper
 
     if(rowspan[row + 1][col] != -1)
       computaRowSpan(rowspan, mstr, row + 1, col, sx, sy, prev);
+  }
+
+  protected void formatHtmlRows(StringBuilder sb, String[][] mstr, int[][] rowspan, int sx, int sy)
+  {
+    if(rows.isEmpty())
+      return;
+
+    sb.append("<tbody>\n");
+    for(int row = 0; row < sy; row++)
+    {
+      sb.append("<tr>");
+      for(int col = 0; col < sx; col++)
+      {
+        int rspan = rowspan[row][col];
+        String valore = mstr[row][col];
+
+        switch(rspan)
+        {
+          case 0:
+            // nessuno span: emissione senza indicazione
+            sb.append("<td>").append(valore).append("</td>");
+            break;
+
+          case -1:
+            // soppresso da ripetizione
+            break;
+
+          default:
+            // altri valori: applica rowspan
+            sb.append("<td rowspan='").append(rspan + 1).append("'>").append(valore).append("</td>");
+            break;
+        }
+      }
+      sb.append("</tr>\n");
+    }
+    sb.append("</tbody>\n");
   }
 }

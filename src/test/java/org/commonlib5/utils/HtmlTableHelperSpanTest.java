@@ -110,10 +110,46 @@ public class HtmlTableHelperSpanTest
   public void testFormatHtmlRows()
   {
     System.out.println("formatHtmlRows");
-    StringBuilder sb = null;
-    HtmlTableHelperSpan instance = new HtmlTableHelperSpan();
-    instance.formatHtmlRows(sb);
-    fail("The test case is a prototype.");
-  }
 
+    String[][] mstr =
+    {
+      {
+        "a", "b", "c", "d"
+      },
+      {
+        "a", "x", "y", "z"
+      },
+      {
+        "a", "x", "q", "z"
+      },
+      {
+        "q", "o", "r", "z"
+      },
+    };
+
+    StringBuilder sb = new StringBuilder(512);
+    HtmlTableHelperSpan instance = new HtmlTableHelperSpan();
+    for(String[] riga : mstr)
+    {
+      instance.addRow((Object[]) riga);
+    }
+    instance.formatHtmlRows(sb);
+    System.out.println(sb.toString());
+
+    // il riultato corretto è
+    //  <tbody>
+    //  <tr><td rowspan='3'>a</td><td>b</td><td>c</td><td>d</td></tr>
+    //  <tr><td rowspan='2'>x</td><td>y</td><td rowspan='3'>z</td></tr>
+    //  <tr><td>q</td></tr>
+    //  <tr><td>q</td><td>o</td><td>r</td></tr>
+    //  </tbody>
+    String risultato
+       = "<tbody>\n"
+       + "<tr><td rowspan='3'>a</td><td>b</td><td>c</td><td>d</td></tr>\n"
+       + "<tr><td rowspan='2'>x</td><td>y</td><td rowspan='3'>z</td></tr>\n"
+       + "<tr><td>q</td></tr>\n"
+       + "<tr><td>q</td><td>o</td><td>r</td></tr>\n"
+       + "</tbody>\n";
+    assertEquals(risultato, sb.toString());
+  }
 }
