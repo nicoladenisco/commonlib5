@@ -128,7 +128,9 @@ public class CadesSignatureEngine extends SignatureEngine
      * hashing desiderato ed aggiungendo un firmatario
      */
     CMSSignedDataGenerator gen = new CMSSignedDataGenerator();
-    ContentSigner sigGen = new JcaContentSignerBuilder("SHA256withRSA").setProvider(
+    String keyAlg = kdp.privateKey.getAlgorithm();
+    String sigAlg = keyAlg.startsWith("EC") ? "SHA256withECDSA" : "SHA256withRSA";
+    ContentSigner sigGen = new JcaContentSignerBuilder(sigAlg).setProvider(
        kdp.pkcs11Provider.getName()).build(kdp.privateKey);
 
     /**

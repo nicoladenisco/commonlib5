@@ -291,6 +291,72 @@ public class SmartcardDataProvider implements KeyingDataProvider, Closeable
   }
 
   /**
+   * Descrizione leggibile di un certificato per la scelta da parte dell'utente.
+   * Esempio: 'Firma digitale - NICOLA DE NISCO - ArubaPEC EU Qualified Certificates CA G1 - scade 04/12/2029'.
+   * Il tipo è dedotto dal KeyUsage: non ripudio = firma digitale,
+   * digitalSignature = autenticazione.
+   * @param cert certificato da descrivere
+   * @return descrizione testuale
+   */
+  public static String formatUmanReadable(X509Certificate cert)
+  {
+    String uso = "Altro";
+    boolean[] ku = cert.getKeyUsage();
+    if(ku != null && ku.length > 1)
+    {
+      if(ku[1])
+        uso = "Firma digitale";
+      else if(ku[0])
+        uso = "Autenticazione";
+    }
+
+    String nome, emittente, organizzazione;
+    try
+    {
+      X500Name subject = new JcaX509CertificateHolder(cert).getSubject();
+      String gn = firstRdnValue(subject, BCStyle.GIVENNAME);
+      String sn = firstRdnValue(subject, BCStyle.SURNAME);
+      nome = (gn != null && sn != null) ? gn + " " + sn : firstRdnValue(subject, BCStyle.CN);
+      organizzazione = firstRdnValue(subject, BCStyle.O);
+      emittente = firstRdnValue(new JcaX509CertificateHolder(cert).getIssuer(), BCStyle.CN);
+    }
+    catch(CertificateEncodingException ex)
+    {
+      nome = cert.getSubjectX500Principal().getName();
+      organizzazione = null;
+      emittente = null;
+    }
+
+    StringBuilder sb = new StringBuilder(uso);
+    if(nome != null)
+      sb.append(" - ").append(nome);
+    if(organizzazione != null)
+      sb.append(" - ").append(organizzazione);
+    if(emittente != null)
+      sb.append(" - ").append(emittente);
+
+    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
+    Date now = new Date();
+    if(now.after(cert.getNotAfter()))
+      sb.append(" - SCADUTO il ").append(sdf.format(cert.getNotAfter()));
+    else if(now.before(cert.getNotBefore()))
+      sb.append(" - valido dal ").append(sdf.format(cert.getNotBefore()));
+    else
+      sb.append(" - scade ").append(sdf.format(cert.getNotAfter()));
+
+    return sb.toString();
+  }
+
+  private static String firstRdnValue(X500Name name, ASN1ObjectIdentifier oid)
+  {
+    RDN[] rdns = name.getRDNs(oid);
+    if(rdns.length == 0)
+      return null;
+
+    return StringOper.okStrNull(IETFUtils.valueToString(rdns[0].getFirst().getValue()));
+  }
+
+  /**
    * Estrae chiave privata e catena di certificati dal KeyStore.
    * Viene prima verificata la presenza di un certificato con il
    * flag di non ripudio, quindi un alias di nome 'DS' spesso
@@ -382,7 +448,14 @@ public class SmartcardDataProvider implements KeyingDataProvider, Closeable
     {
       Class sunPkcs11Class = Class.forName(SUN_PKCS11_PROVIDER_CLASS);
       Constructor pkcs11Constr = sunPkcs11Class.getConstructor(InputStream.class);
+      if(pkcs11Provider != null)
+        unloadSmartcard();
+
       pkcs11Provider = (Provider) pkcs11Constr.newInstance(confStream);
+
+      // un provider con lo stesso nome rimasto registrato (es. da un tentativo
+      // precedente fallito) farebbe ignorare addProvider
+      Security.removeProvider(pkcs11Provider.getName());
       Security.addProvider(pkcs11Provider);
     }
     catch(Exception e)
@@ -399,8 +472,11 @@ public class SmartcardDataProvider implements KeyingDataProvider, Closeable
 
   public void unloadSmartcard()
   {
-    Security.removeProvider(pkcs11Provider.getName());
-    pkcs11Provider = null;
+    if(pkcs11Provider != null)
+    {
+      Security.removeProvider(pkcs11Provider.getName());
+      pkcs11Provider = null;
+    }
   }
 
   @Override
@@ -603,6 +679,10 @@ public class SmartcardDataProvider implements KeyingDataProvider, Closeable
   {
     if(!StringOper.isEqu(this.currentAlias, alias))
     {
+      if(alias == null || !userKeyStore.containsAlias(alias))
+        throw new DocumentSignException("Alias '" + alias + "' not found on the smart card; "
+           + "available aliases: " + Collections.list(userKeyStore.aliases()));
+
       this.currentAlias = alias;
       certificationChain = userKeyStore.getCertificateChain(alias);
       privateKey = (PrivateKey) userKeyStore.getKey(alias, null);
